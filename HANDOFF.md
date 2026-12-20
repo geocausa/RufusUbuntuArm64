@@ -181,9 +181,9 @@ re-enumeration.
 
 - Machine architecture: native `aarch64`.
 - Minimum Go toolchain: Go 1.22.12.
-- Patched development/audit toolchain: Go 1.26.5.
+- Patched development/audit toolchain: Go 1.26.12.
 - The system default `go` may still report Go 1.26.0. For audit and final
-  validation, explicitly use `GOTOOLCHAIN=go1.26.5`.
+  validation, explicitly use `GOTOOLCHAIN=go1.26.12`.
 - Pinned audit tools are installed in `/home/geoca/.local/bin`:
   - `staticcheck v0.7.0`
   - `govulncheck v1.6.0`

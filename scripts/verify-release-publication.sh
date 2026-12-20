@@ -74,7 +74,7 @@ cleanup() {
 trap cleanup EXIT
 admin="${RUFUS_CHANNEL_ADMIN:-${temporary}/rufus-channel-admin}"
 if [[ -z "${RUFUS_CHANNEL_ADMIN:-}" ]]; then
-  GOTOOLCHAIN="${GOTOOLCHAIN:-go1.26.5}" go build -trimpath -o "${admin}" ./cmd/rufus-channel-admin
+  GOTOOLCHAIN="${GOTOOLCHAIN:-go1.26.12}" go build -trimpath -o "${admin}" ./cmd/rufus-channel-admin
 fi
 
 now_args=()
