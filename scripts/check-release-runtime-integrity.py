@@ -65,14 +65,19 @@ require_once(published_path, published, {
     "workflow-run trigger": "  workflow_run:\n",
     "release workflow binding": "    workflows: [Release]\n",
     "successful release condition": "github.event.workflow_run.conclusion == 'success'",
-    "exact tag checkout": "          ref: ${{ env.RELEASE_TAG }}\n",
+    "workflow revision": "          ref: ${{ github.workflow_sha }}\n",
+    "tag data only": '          git -C contract-tree fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"\n',
+    "trusted validator": '          validator="${GITHUB_WORKSPACE}/contract-tree/scripts/check-published-release.py"\n',
+    "trusted signed verifier directory": '              cd "${GITHUB_WORKSPACE}/contract-tree"\n',
     "immutable commit export": '          echo "RELEASE_COMMIT=${commit_sha}" >> "${GITHUB_ENV}"\n',
     "trust-mode decision": "      - name: Determine release trust mode\n",
-    "conditional metadata checkout": "        if: steps.trust.outputs.signed == 'true'\n        uses: actions/checkout@",
-    "published asset validator": '            python3 "${validator}" "${release_json}" "${asset_dir}"\n',
+    "conditional metadata fetch": "        if: steps.trust.outputs.signed == 'true'\n        run: |\n",
+    "published asset validator": '            python3 -I "${validator}" "${release_json}" "${asset_dir}"\n',
     "conditional signed verification": '            if [[ "${SIGNED_RELEASE}" = "true" ]]; then\n',
     "signed verifier": "              bash scripts/verify-release-publication.sh \\\n",
 })
+if published.count("uses: actions/checkout@") != 1 or "release-tree/scripts/" in published:
+    raise SystemExit("published checks must run only the workflow revision's validators")
 for forbidden in ("contents: write", "actions: write", "secrets.", "persist-credentials: true"):
     if forbidden in published:
         raise SystemExit(f"{published_path}: forbidden mutable credential marker {forbidden}")
@@ -81,7 +86,7 @@ for command in ("gh release create", "gh release edit", "gh release upload", "gh
         raise SystemExit(f"{published_path}: post-publication verification must remain read-only")
 if published.index('          echo "RELEASE_COMMIT=${commit_sha}" >> "${GITHUB_ENV}"\n') > published.index("      - name: Determine release trust mode\n"):
     raise SystemExit("published verification must bind the immutable commit before evaluating trust mode")
-if published.index('            python3 "${validator}" "${release_json}" "${asset_dir}"\n') > published.index('            if [[ "${SIGNED_RELEASE}" = "true" ]]; then\n'):
+if published.index('            python3 -I "${validator}" "${release_json}" "${asset_dir}"\n') > published.index('            if [[ "${SIGNED_RELEASE}" = "true" ]]; then\n'):
     raise SystemExit("GitHub asset validation must precede optional signature verification")
 
 contract_path = Path(".github/workflows/release-contract.yml")
