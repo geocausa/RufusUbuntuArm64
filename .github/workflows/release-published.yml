@@ -42,7 +42,9 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.5'
+          go-version: '1.26.12'
+          # Release verification must not restore or save shared build caches.
+          cache: false
       - name: Bind checkout to the exact release tag commit
         run: |
           set -euo pipefail
