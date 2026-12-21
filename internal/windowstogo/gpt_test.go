@@ -103,3 +103,40 @@ func TestValidateGPTRejectsCorruption(t *testing.T) {
 		})
 	}
 }
+
+func TestGPTValidationChecksSectorLengthsBeforeReading(t *testing.T) {
+	plan, err := BuildPlan(baseRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := BuildGPT(plan, deterministicRandom())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []uint64{0, 1, 511, 513, 1 << 63, ^uint64(0)} {
+		bad, target := layout, plan
+		bad.SectorSize, target.LogicalSectorSize = size, size
+		if err := ValidateGPT(bad, target); err == nil {
+			t.Errorf("accepted sector size %d", size)
+		}
+	}
+	for _, name := range []string{"mbr", "primary", "backup"} {
+		bad := layout
+		switch name {
+		case "mbr":
+			bad.ProtectiveMBR = bad.ProtectiveMBR[:511]
+		case "primary":
+			bad.PrimaryHeader = bad.PrimaryHeader[:511]
+		case "backup":
+			bad.BackupHeader = bad.BackupHeader[:511]
+		}
+		if err := ValidateGPT(bad, plan); err == nil {
+			t.Errorf("accepted short %s sector", name)
+		}
+	}
+	target := plan
+	target.LogicalSectorSize = 0
+	if err := ValidateGPT(layout, target); err == nil {
+		t.Error("accepted zero target sector size")
+	}
+}

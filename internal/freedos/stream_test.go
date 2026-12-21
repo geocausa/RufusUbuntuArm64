@@ -162,3 +162,29 @@ func (shortMediaWriter) Write(data []byte) (int, error) {
 	}
 	return 1, nil
 }
+
+func TestSparseRegionSignedOffsetLimits(t *testing.T) {
+	const limit = 1<<63 - 1
+	for _, tc := range []struct {
+		name   string
+		size   uint64
+		offset int64
+		valid  bool
+	}{
+		{"exact end", limit, limit - 2, true},
+		{"past end", limit, limit - 1, false},
+		{"unrepresentable size", limit + 1, 0, false},
+		{"offset past end", 1, 2, false},
+		{"negative offset", 2, -1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := MediaImageSource{
+				plan:    MediaPlan{DiskSizeBytes: tc.size},
+				regions: []mediaRegion{{offset: tc.offset, data: []byte{1, 2}}},
+			}
+			if err := source.validateRegions(); (err == nil) != tc.valid {
+				t.Fatalf("valid = %t, error = %v", tc.valid, err)
+			}
+		})
+	}
+}

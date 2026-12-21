@@ -199,3 +199,27 @@ func TestDownloadCancellationRemovesPartialFile(t *testing.T) {
 		t.Fatalf("partial files remain: %v, %v", partials, globErr)
 	}
 }
+
+func TestRedirectHostSetIncludesOriginAndSignedHosts(t *testing.T) {
+	image := testImage("https://origin.example/image.iso", nil)
+	image.RedirectHosts = []string{"MIRROR.example", "mirror.example"}
+	client := secureHTTPClient(image, false)
+	defer client.CloseIdleConnections()
+	for _, tc := range []struct {
+		url     string
+		allowed bool
+	}{
+		{"https://origin.example/next", true},
+		{"https://mirror.example/next", true},
+		{"https://other.example/next", false},
+		{"http://mirror.example/next", false},
+	} {
+		req, err := http.NewRequest(http.MethodGet, tc.url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := client.CheckRedirect(req, nil); (err == nil) != tc.allowed {
+			t.Errorf("redirect %s: allowed = %t, error = %v", tc.url, tc.allowed, err)
+		}
+	}
+}
