@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 )
 
@@ -308,10 +309,13 @@ func VerifyMediaReadbackProgress(ctx context.Context, reader io.ReaderAt, plan M
 }
 
 func (source *MediaImageSource) validateRegions() error {
+	if source.plan.DiskSizeBytes > math.MaxInt64 {
+		return errors.New("FreeDOS image exceeds the signed offset range")
+	}
 	size := int64(source.plan.DiskSizeBytes)
 	var previousEnd int64
 	for index, region := range source.regions {
-		if region.offset < 0 || len(region.data) == 0 || region.offset+int64(len(region.data)) > size {
+		if region.offset < 0 || len(region.data) == 0 || region.offset > size || int64(len(region.data)) > size-region.offset {
 			return errors.New("FreeDOS sparse media region is outside the image")
 		}
 		if index > 0 && region.offset < previousEnd {

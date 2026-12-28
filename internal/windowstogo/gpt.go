@@ -210,12 +210,15 @@ func protectiveMBR(sectorSize, totalSectors uint64) ([]byte, error) {
 }
 
 func ValidateGPT(layout GPTLayout, plan Plan) error {
-	if len(layout.Partitions) != 2 || len(layout.ProtectiveMBR) != int(layout.SectorSize) ||
-		len(layout.PrimaryHeader) != int(layout.SectorSize) || len(layout.BackupHeader) != int(layout.SectorSize) ||
+	if (layout.SectorSize != 512 && layout.SectorSize != 4096) || layout.SectorSize != plan.LogicalSectorSize {
+		return errors.New("the GPT image does not match target sector size")
+	}
+	if len(layout.Partitions) != 2 || uint64(len(layout.ProtectiveMBR)) != layout.SectorSize ||
+		uint64(len(layout.PrimaryHeader)) != layout.SectorSize || uint64(len(layout.BackupHeader)) != layout.SectorSize ||
 		!bytes.Equal(layout.PrimaryEntries, layout.BackupEntries) {
 		return errors.New("incomplete Windows To Go GPT image")
 	}
-	if layout.TotalSectors != plan.TargetSizeBytes/plan.LogicalSectorSize || layout.SectorSize != plan.LogicalSectorSize {
+	if layout.TotalSectors != plan.TargetSizeBytes/plan.LogicalSectorSize {
 		return errors.New("the GPT image does not match target geometry")
 	}
 	if layout.ProtectiveMBR[510] != 0x55 || layout.ProtectiveMBR[511] != 0xaa || layout.ProtectiveMBR[450] != 0xee {

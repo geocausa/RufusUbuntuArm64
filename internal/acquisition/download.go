@@ -256,7 +256,7 @@ func installDownloadedFile(tempName, destination string, replace bool) error {
 }
 
 func secureHTTPClient(image Image, allowHTTP bool) *http.Client {
-	allowed := make(map[string]struct{}, len(image.RedirectHosts)+1)
+	allowed := make(map[string]struct{})
 	if parsed, err := url.Parse(image.URL); err == nil {
 		allowed[strings.ToLower(parsed.Hostname())] = struct{}{}
 	}
