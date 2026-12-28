@@ -18,6 +18,7 @@ jobs:
   verify:
     if: >-
       github.repository == 'geocausa/RufusUbuntuArm64' &&
+      github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -33,21 +34,18 @@ jobs:
           path: contract-tree
           persist-credentials: false
           fetch-depth: 1
-      - name: Check out the immutable release tag
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          ref: ${{ env.RELEASE_TAG }}
-          path: release-tree
-          persist-credentials: false
-          fetch-depth: 1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26.12'
           # Release verification must not restore or save shared build caches.
           cache: false
-      - name: Bind checkout to the exact release tag commit
+      - name: Read release data from the exact tag commit
         run: |
           set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+(-[A-Za-z0-9.-]+)?$ ]] || {
+            echo "Expected a canonical release tag" >&2
+            exit 1
+          }
           ref_json="$(gh api "/repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}")"
           ref_type="$(jq -r '.object.type' <<<"${ref_json}")"
           ref_sha="$(jq -r '.object.sha' <<<"${ref_json}")"
@@ -69,8 +67,9 @@ jobs:
               exit 1
               ;;
           esac
-          test "$(git -C release-tree rev-parse HEAD)" = "${commit_sha}" || {
-            echo "Checked-out commit does not match immutable release tag ${RELEASE_TAG}" >&2
+          git -C contract-tree fetch --no-tags --depth=1 origin "refs/tags/$RELEASE_TAG"
+          test "$(git -C contract-tree rev-parse --verify 'FETCH_HEAD^{commit}')" = "${commit_sha}" || {
+            echo "Fetched commit does not match immutable release tag ${RELEASE_TAG}" >&2
             exit 1
           }
           if [[ -n "${RELEASE_SHA}" ]]; then
@@ -79,6 +78,17 @@ jobs:
               exit 1
             }
           fi
+          # Only materialize data files. No programs from the tag are checked out.
+          mkdir -p release-tree/packaging/acquisition
+          git -C contract-tree ls-tree -r "$commit_sha" -- VERSION packaging/acquisition > "$RUNNER_TEMP/release-inputs"
+          for path in VERSION packaging/acquisition/channel.json packaging/acquisition/1.root.json; do
+            mode="$(awk -v name="$path" '$4 == name { print $1 }' "$RUNNER_TEMP/release-inputs")"
+            if [[ -z "$mode" && "$path" == packaging/acquisition/1.root.json ]]; then
+              continue
+            fi
+            [[ "$mode" == 100644 ]] || { echo "Missing or invalid release input $path" >&2; exit 1; }
+            git -C contract-tree cat-file blob "$commit_sha:$path" > "release-tree/$path"
+          done
           echo "RELEASE_COMMIT=${commit_sha}" >> "${GITHUB_ENV}"
       - name: Determine release trust mode
         id: trust
@@ -102,14 +112,23 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"signed={signed}\n")
           PY
-      - name: Check out signed release metadata publication
+      - name: Read signed metadata as data files
         if: steps.trust.outputs.signed == 'true'
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          ref: release-metadata-${{ env.RELEASE_TAG }}
-          path: signed-release-metadata
-          persist-credentials: false
-          fetch-depth: 1
+        run: |
+          set -euo pipefail
+          git -C contract-tree fetch --no-tags --depth=1 origin "refs/tags/release-metadata-$RELEASE_TAG"
+          metadata_sha="$(git -C contract-tree rev-parse --verify 'FETCH_HEAD^{commit}')"
+          mkdir signed-release-metadata
+          git -C contract-tree ls-tree "$metadata_sha" > "$RUNNER_TEMP/metadata-inputs"
+          while read -r mode kind object name; do
+            if [[ "$name" =~ ^([1-9][0-9]*[.]root[.]json|channel[.]json|catalog[.]json|release[.]json|publication[.]json|SHA256SUMS)$ ]]; then
+              [[ "$mode" == 100644 && "$kind" == blob ]] || exit 1
+              git -C contract-tree cat-file blob "$object" > "signed-release-metadata/$name"
+            else
+              echo "Unexpected entry in signed metadata publication" >&2
+              exit 1
+            fi
+          done < "$RUNNER_TEMP/metadata-inputs"
       - name: Download and validate the exact published asset graph
         env:
           SIGNED_RELEASE: ${{ steps.trust.outputs.signed }}
@@ -125,20 +144,18 @@ jobs:
           gh release download "${RELEASE_TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --dir "${asset_dir}"
-          validator="${GITHUB_WORKSPACE}/release-tree/scripts/check-published-release.py"
-          if [[ ! -f "${validator}" ]]; then
-            validator="${GITHUB_WORKSPACE}/contract-tree/scripts/check-published-release.py"
-          fi
+          validator="${GITHUB_WORKSPACE}/contract-tree/scripts/check-published-release.py"
           (
             cd release-tree
-            python3 "${validator}" "${release_json}" "${asset_dir}"
+            python3 -I "${validator}" "${release_json}" "${asset_dir}"
             if [[ "${SIGNED_RELEASE}" = "true" ]]; then
+              cd "${GITHUB_WORKSPACE}/contract-tree"
               bash scripts/verify-release-publication.sh \
                 "${GITHUB_WORKSPACE}/signed-release-metadata" \
                 "${asset_dir}" \
                 "${RELEASE_TAG}" \
                 "${RELEASE_COMMIT}" \
-                packaging/acquisition/channel.json \
-                packaging/acquisition/1.root.json
+                "${GITHUB_WORKSPACE}"/release-tree/packaging/acquisition/channel.json \
+                "${GITHUB_WORKSPACE}"/release-tree/packaging/acquisition/1.root.json
             fi
           )
